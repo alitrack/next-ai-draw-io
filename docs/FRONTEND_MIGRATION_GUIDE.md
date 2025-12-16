@@ -2,7 +2,63 @@
 
 ## 概述
 
-本指南介绍如何将前端从 Node.js API (`/api/*`) 迁移到 Tauri Commands (`tauri.invoke()`)。
+本指南介绍如何将前端从 Node.js API (`/api/*`) 迁移到支持 Tauri/Web 双模式。
+
+## ✨ 快速开始 (推荐方式)
+
+我们提供了统一的适配器，让你的代码可以在 Tauri 和 Web 环境中无缝切换：
+
+### 1. 使用 useUnifiedChat (推荐)
+
+```typescript
+import { useUnifiedChat, fetchConfig, verifyAccessCode } from "@/lib/unified-chat"
+
+// 自动检测环境并使用正确的实现
+const { messages, append, isLoading, error } = useUnifiedChat({
+  enableTools: true,
+  onToolCall: async (toolCall) => {
+    // 统一的工具调用处理
+  }
+})
+```
+
+**优势**:
+- ✅ 零配置：自动检测 Tauri/Web 环境
+- ✅ 统一 API：两种环境使用相同接口
+- ✅ 类型安全：完整的 TypeScript 支持
+- ✅ 向后兼容：Web 模式继续使用现有 Node.js API
+
+### 2. 配置和验证
+
+```typescript
+// 获取配置（自动适配环境）
+const config = await fetchConfig()
+
+// 验证访问码（自动适配环境）
+const isValid = await verifyAccessCode(code)
+```
+
+### 3. 环境检测（可选）
+
+```typescript
+import { isTauri, isWeb, logEnvironment } from "@/lib/environment"
+
+if (isTauri()) {
+  console.log('Running in Tauri desktop app')
+} else {
+  console.log('Running in web browser')
+}
+```
+
+## 📝 详细迁移步骤
+
+参见 [chat-panel.tsx 迁移示例](./CHAT_PANEL_MIGRATION_EXAMPLE.md) 获取完整的代码示例。
+
+---
+
+## 🔧 手动迁移方式（高级用户）
+
+如果你需要更细粒度的控制，可以直接使用底层适配器：
 
 ## 当前架构
 

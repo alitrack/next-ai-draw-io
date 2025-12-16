@@ -45,7 +45,27 @@
 - `read_file` - 读取文件内容
 - `write_file` - 写入文件内容
 
-### 7. 更新检查 (`check_for_updates_command`)
+### 8. 前端适配器 ✨ NEW
+- **环境检测** (`lib/environment.ts`)
+  - `isTauri()`: 检测是否在 Tauri 环境
+  - `isWeb()`: 检测是否在 Web 环境
+  - `getEnvironment()`: 获取当前环境名称
+
+- **统一聊天接口** (`lib/unified-chat.ts`)
+  - `useUnifiedChat()`: 自动适配 Tauri/Web 的聊天 hook
+  - `fetchConfig()`: 统一配置获取
+  - `verifyAccessCode()`: 统一访问码验证
+
+- **Tauri 传输层** (`lib/tauri-transport.ts`)
+  - `TauriChatTransport`: Tauri Events 管理
+  - 会话管理和资源清理
+
+- **Tauri 聊天 Hook** (`lib/use-tauri-chat.ts`)
+  - `useTauriChat()`: Tauri 专用聊天 hook
+  - 消息状态管理
+  - 工具调用处理
+
+### 8. 更新检查 (`check_for_updates_command`)
 - 检查应用更新
 
 ## Tauri Events 格式
