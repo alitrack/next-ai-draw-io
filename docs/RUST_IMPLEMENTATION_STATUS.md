@@ -6,11 +6,13 @@
 - 支持 8 个 AI providers (OpenAI, Anthropic, Google, Ollama, DeepSeek, Groq, XAI, Phind)
 - 动态配置 model、temperature、max_tokens
 - 返回完整响应和 token usage
+- **支持多模态消息（文本 + 图片）**
 
 ### 2. 流式 AI 对话 (`chat_stream`)
 - 异步流式响应
 - 通过 Tauri Events 发送实时 tokens
 - 支持所有 providers
+- **支持多模态消息（文本 + 图片）**
 
 ### 3. 工具调用 (`chat_stream_with_tools`)
 - 支持三个图表工具：
@@ -18,16 +20,26 @@
   - `edit_diagram` - 编辑图表特定部分
   - `append_diagram` - 追加被截断的图表内容
 - 工具调用事件通过 Tauri Events 发送到前端
+- **支持多模态消息（文本 + 图片）**
 
-### 4. 配置管理 (`get_config`)
+### 4. 文件上传和图片支持 ✨ NEW
+- 支持 data URL 格式的 Base64 图片
+- 支持的图片格式：JPEG, PNG, GIF, WebP
+- 自动解码 Base64 并转换为原始字节
+- 消息可以包含混合内容（文本 + 多张图片）
+- 图片限制：
+  - 最大文件大小：2MB（需前端验证）
+  - 最大图片数量：5张（需前端验证）
+
+### 5. 配置管理 (`get_config`)
 - 读取环境变量配置
 - 返回 AI provider 和 model 信息
 
-### 5. 访问控制 (`verify_access_code`)
+### 6. 访问控制 (`verify_access_code`)
 - 验证访问码
 - 支持多个访问码（逗号分隔）
 
-### 6. 文件操作
+### 7. 文件操作
 - `open_file_dialog` - 打开文件对话框
 - `save_file_dialog` - 保存文件对话框
 - `read_file` - 读取文件内容
@@ -105,6 +117,65 @@ console.log(response.content)
 console.log(response.usage)
 ```
 
+### 带图片的对话 ✨ NEW
+
+```typescript
+import { invoke } from '@tauri-apps/api/core'
+
+// 方式1：简单文本消息（向后兼容）
+const response1 = await invoke('chat_simple', {
+  request: {
+    messages: [
+      { role: 'user', content: 'What is this?' }
+    ]
+  }
+})
+
+// 方式2：多部分消息（文本 + 图片）
+const response2 = await invoke('chat_simple', {
+  request: {
+    messages: [
+      {
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'What is in this image?' },
+          {
+            type: 'file',
+            mimeType: 'image/png',
+            url: 'data:image/png;base64,iVBORw0KGgoAAAANSU...'  // Base64 编码的图片
+          }
+        ]
+      }
+    ]
+  }
+})
+
+// 方式3：多张图片
+const response3 = await invoke('chat_stream_with_tools', {
+  request: {
+    messages: [
+      {
+        role: 'user',
+        parts: [
+          { type: 'text', text: 'Compare these images' },
+          {
+            type: 'file',
+            mimeType: 'image/jpeg',
+            url: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAA...'
+          },
+          {
+            type: 'file',
+            mimeType: 'image/jpeg',
+            url: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEA...'
+          }
+        ]
+      }
+    ]
+  },
+  enableTools: true
+})
+```
+
 ### 流式对话（无工具）
 
 ```typescript
@@ -180,26 +251,22 @@ await listen(`chat-tool-call-${sessionId}`, (event) => {
 
 ## 待实现功能 ⏳
 
-### 1. 文件上传 (Base64 图片)
-- 支持消息中包含图片
-- Base64 编码处理
-- 文件大小限制
-
-### 2. Prompt 缓存支持
+### 1. Prompt 缓存支持
 - 减少 token 使用
 - Provider 特定的缓存实现
 - 缓存控制参数
 
-### 3. 前端迁移
+### 2. 前端迁移
 - 将所有 `/api/*` 调用改为 `tauri.invoke()`
 - 更新消息处理逻辑
 - 适配 Tauri Events
 
-### 4. 完整测试
+### 3. 完整测试
 - 单元测试
 - 集成测试
 - 各 provider 测试
 - 工具调用测试
+- 图片上传测试
 
 ## 注意事项
 

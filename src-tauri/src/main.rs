@@ -9,10 +9,11 @@ use std::fs;
 use serde::{Deserialize, Serialize};
 use llm::{
     builder::{LLMBackend, LLMBuilder, FunctionBuilder, ParamBuilder},
-    chat::ChatMessage as LlmChatMessage,
+    chat::{ChatMessage as LlmChatMessage, ImageMime},
 };
 use futures::StreamExt;
 use uuid::Uuid;
+use base64::{Engine as _, engine::general_purpose};
 
 // ============================================================================
 // 数据结构定义
@@ -23,6 +24,125 @@ struct AppConfig {
     ai_provider: String,
     ai_model: String,
     // 其他配置字段根据需要添加
+}
+
+// 消息内容的一部分（可以是文本或文件）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "type")]
+enum MessagePart {
+    #[serde(rename = "text")]
+    Text { text: String },
+    #[serde(rename = "file")]
+    File {
+        #[serde(rename = "mimeType")]
+        mime_type: String,
+        url: String  // data URL format: data:image/png;base64,...
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct ChatMessage {
+    role: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,  // 简单文本消息
+    #[serde(skip_serializing_if = "Option::is_none")]
+    parts: Option<Vec<MessagePart>>,  // 多部分消息（文本+图片）
+}
+
+impl ChatMessage {
+    /// 将前端消息转换为 llm 库的 ChatMessage
+    fn to_llm_messages(&self) -> Result<Vec<LlmChatMessage>, String> {
+        let mut messages = Vec::new();
+
+        // 处理简单的文本消息
+        if let Some(content) = &self.content {
+            let llm_msg = match self.role.as_str() {
+                "user" => LlmChatMessage::user().content(content).build(),
+                "assistant" => LlmChatMessage::assistant().content(content).build(),
+                "system" => LlmChatMessage::user().content(&format!("[System] {}", content)).build(),
+                _ => return Err(format!("Unknown role: {}", self.role)),
+            };
+            messages.push(llm_msg);
+            return Ok(messages);
+        }
+
+        // 处理多部分消息
+        if let Some(parts) = &self.parts {
+            for part in parts {
+                match part {
+                    MessagePart::Text { text } => {
+                        let llm_msg = match self.role.as_str() {
+                            "user" => LlmChatMessage::user().content(text).build(),
+                            "assistant" => LlmChatMessage::assistant().content(text).build(),
+                            "system" => LlmChatMessage::user().content(&format!("[System] {}", text)).build(),
+                            _ => return Err(format!("Unknown role: {}", self.role)),
+                        };
+                        messages.push(llm_msg);
+                    }
+                    MessagePart::File { mime_type, url } => {
+                        // 解析 data URL
+                        if let Some(base64_data) = url.strip_prefix("data:") {
+                            // 格式: data:image/png;base64,<data>
+                            if let Some((_, data)) = base64_data.split_once(";base64,") {
+                                // 解码 base64
+                                let bytes = general_purpose::STANDARD
+                                    .decode(data)
+                                    .map_err(|e| format!("Failed to decode base64: {}", e))?;
+
+                                // 确定图片类型
+                                let image_mime = match mime_type.as_str() {
+                                    "image/jpeg" | "image/jpg" => ImageMime::JPEG,
+                                    "image/png" => ImageMime::PNG,
+                                    "image/gif" => ImageMime::GIF,
+                                    "image/webp" => ImageMime::WEBP,
+                                    _ => return Err(format!("Unsupported image type: {}", mime_type)),
+                                };
+
+                                let llm_msg = match self.role.as_str() {
+                                    "user" => LlmChatMessage::user()
+                                        .image(image_mime, bytes)
+                                        .build(),
+                                    _ => return Err("Images are only supported in user messages".to_string()),
+                                };
+                                messages.push(llm_msg);
+                            } else {
+                                return Err("Invalid data URL format".to_string());
+                            }
+                        } else {
+                            return Err("Only data URLs are supported for images".to_string());
+                        }
+                    }
+                }
+            }
+            return Ok(messages);
+        }
+
+        Err("Message has neither content nor parts".to_string())
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatRequest {
+    messages: Vec<ChatMessage>,
+    model: Option<String>,
+    provider: Option<String>,
+    temperature: Option<f32>,
+    max_tokens: Option<u32>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct ChatResponse {
+    content: String,
+    usage: Option<TokenUsage>,
+    success: bool,
+    error: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct TokenUsage {
+    prompt_tokens: u32,
+    completion_tokens: u32,
+    total_tokens: u32,
 }
 
 // ============================================================================
@@ -70,36 +190,6 @@ fn verify_access_code(code: String) -> Result<bool, String> {
 // ============================================================================
 // Tauri Commands - AI 对话
 // ============================================================================
-
-#[derive(Debug, Serialize, Deserialize, Clone)]
-struct ChatMessage {
-    role: String,
-    content: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct ChatRequest {
-    messages: Vec<ChatMessage>,
-    model: Option<String>,
-    provider: Option<String>,
-    temperature: Option<f32>,
-    max_tokens: Option<u32>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct ChatResponse {
-    content: String,
-    usage: Option<TokenUsage>,
-    success: bool,
-    error: Option<String>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct TokenUsage {
-    prompt_tokens: u32,
-    completion_tokens: u32,
-    total_tokens: u32,
-}
 
 /// 简单的 AI 对话命令（不支持流式，用于测试）
 #[tauri::command]
@@ -160,14 +250,9 @@ async fn chat_simple(request: ChatRequest) -> Result<ChatResponse, String> {
     // 转换消息格式
     let mut llm_messages: Vec<LlmChatMessage> = Vec::new();
     for msg in request.messages {
-        let llm_msg = match msg.role.as_str() {
-            "user" => LlmChatMessage::user().content(&msg.content).build(),
-            "assistant" => LlmChatMessage::assistant().content(&msg.content).build(),
-            // llm 库不支持 system role，将其转换为 user 消息
-            "system" => LlmChatMessage::user().content(&format!("[System] {}", msg.content)).build(),
-            _ => continue,
-        };
-        llm_messages.push(llm_msg);
+        let converted_msgs = msg.to_llm_messages()
+            .map_err(|e| format!("Failed to convert message: {}", e))?;
+        llm_messages.extend(converted_msgs);
     }
 
     // 发送请求
@@ -343,14 +428,14 @@ async fn chat_stream_with_tools(
         // 转换消息格式
         let mut llm_messages: Vec<LlmChatMessage> = Vec::new();
         for msg in request.messages {
-            let llm_msg = match msg.role.as_str() {
-                "user" => LlmChatMessage::user().content(&msg.content).build(),
-                "assistant" => LlmChatMessage::assistant().content(&msg.content).build(),
-                // llm 库不支持 system role，将其转换为 user 消息
-                "system" => LlmChatMessage::user().content(&format!("[System] {}", msg.content)).build(),
-                _ => continue,
-            };
-            llm_messages.push(llm_msg);
+            match msg.to_llm_messages() {
+                Ok(converted_msgs) => llm_messages.extend(converted_msgs),
+                Err(e) => {
+                    let _ = window.emit(&format!("chat-error-{}", session_id_clone),
+                        format!("Failed to convert message: {}", e));
+                    return;
+                }
+            }
         }
 
         // 发送开始事件
@@ -514,14 +599,14 @@ async fn chat_stream(
         // 转换消息格式
         let mut llm_messages: Vec<LlmChatMessage> = Vec::new();
         for msg in request.messages {
-            let llm_msg = match msg.role.as_str() {
-                "user" => LlmChatMessage::user().content(&msg.content).build(),
-                "assistant" => LlmChatMessage::assistant().content(&msg.content).build(),
-                // llm 库不支持 system role，将其转换为 user 消息
-                "system" => LlmChatMessage::user().content(&format!("[System] {}", msg.content)).build(),
-                _ => continue,
-            };
-            llm_messages.push(llm_msg);
+            match msg.to_llm_messages() {
+                Ok(converted_msgs) => llm_messages.extend(converted_msgs),
+                Err(e) => {
+                    let _ = window.emit(&format!("chat-error-{}", session_id_clone),
+                        format!("Failed to convert message: {}", e));
+                    return;
+                }
+            }
         }
 
         // 发送流式请求
