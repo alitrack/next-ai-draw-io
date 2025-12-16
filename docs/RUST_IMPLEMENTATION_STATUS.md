@@ -270,6 +270,17 @@ await listen(`chat-tool-call-${sessionId}`, (event) => {
 
 ## 注意事项
 
+### Prompt 缓存限制 ⚠️
+**llm 库 (v1.3.6) 的缓存支持**:
+- ✅ **支持读取缓存统计**: 自动统计 `cache_creation_input_tokens` 和 `cache_read_input_tokens`
+- ❌ **不支持设置缓存点**: 无法显式标记哪些内容需要缓存
+- ℹ️ **影响**: Anthropic/AWS Bedrock 的 prompt caching 优化暂时无法使用
+- 🔮 **未来**: 等待 llm 库添加缓存控制 API
+
+**替代方案**:
+1. 等待 llm 库更新（推荐 - 保持代码统一性）
+2. 直接使用 provider 的 REST API（需要重构，破坏统一接口）
+
 ### 工具调用限制
 - 当 `enableTools: true` 时，使用 `chat()` 而非 `chat_stream()`
 - 这意味着工具调用时不是真正的流式响应
