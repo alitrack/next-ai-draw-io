@@ -3,7 +3,8 @@
     "version": "0.4.0",
     "identifier": "jp.jiang.next-ai-draw-io",
     "build": {
-        "beforeBuildCommand": "node scripts/build-desktop-prepare.js",
+        "beforeBuildCommand": "npm run build",
+        "frontendDist": "../out",
         "beforeDevCommand": "npm run dev",
         "devUrl": "http://localhost:6002"
     },
@@ -14,8 +15,7 @@
                 "width": 1200,
                 "height": 800,
                 "resizable": true,
-                "fullscreen": false,
-                "url": "http://localhost:6001"
+                "fullscreen": false
             }
         ],
         "security": {
@@ -32,10 +32,7 @@
             "../icons_new/128x128@2x.png",
             "../icons_new/icon.icns",
             "../icons_new/icon.ico"
-        ],
-        "resources": {
-            "../out": "./"
-        }
+        ]
     },
     "plugins": {
         "updater": {
